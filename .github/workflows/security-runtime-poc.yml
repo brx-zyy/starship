@@ -260,3 +260,30 @@ jobs:
             cat /tmp/f3-proc-env-output
             exit 1
           fi
+
+      # Exercise the same procfs symlink through the real prompt renderer,
+      # with the Terraform module explicitly enabled in a minimal test config.
+      - name: F3 - procfs environment disclosure through normal prompt
+        shell: bash
+        run: |
+          set -eu
+          root=/tmp/f3-normal-prompt
+          mkdir -p "$root/project/.terraform"
+          printf 'terraform {}\\n' > "$root/project/main.tf"
+          ln -s /proc/self/environ "$root/project/.terraform/environment"
+          cat > "$root/starship.toml" <<'TOML'
+          format = "$terraform"
+          [terraform]
+          format = "[$workspace]"
+          detect_files = ["main.tf"]
+          commands = []
+          TOML
+          cd "$root/project"
+          env -u TF_DATA_DIR -u TF_WORKSPACE STARSHIP_CONFIG="$root/starship.toml" F3_PROMPT_SECRET='F3_PROMPT_SECRET_CANARY_4c2e' "$GITHUB_WORKSPACE/target/release/starship" prompt > "$root/prompt-output" 2>&1
+          if grep -aFq 'F3_PROMPT_SECRET_CANARY_4c2e' "$root/prompt-output"; then
+            echo "F3_NORMAL_PROMPT=INHERITED_SECRET_RENDERED"
+          else
+            echo "F3_NORMAL_PROMPT=NOT_RENDERED"
+            cat "$root/prompt-output"
+            exit 1
+          fi
