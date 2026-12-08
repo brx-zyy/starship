@@ -110,3 +110,48 @@ jobs:
             echo "F2_ABSOLUTE_PATH=NOT_CONFIRMED"
             exit 1
           fi
+
+      - name: F3 - TF_DATA_DIR external workspace file
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p /tmp/f3/project /tmp/f3/external
+          printf 'main.tf\n' > /tmp/f3/project/main.tf
+          printf 'F3_EXTERNAL_WORKSPACE_CANARY\n' > /tmp/f3/external/environment
+          cd /tmp/f3/project
+          output=$(TF_DATA_DIR=/tmp/f3/external "$GITHUB_WORKSPACE/target/release/starship" module terraform 2>&1 || true)
+          printf '%s\n' "$output"
+          if printf '%s' "$output" | grep -q 'F3_EXTERNAL_WORKSPACE_CANARY'; then
+            echo "F3_EXTERNAL_FILE_CONTENT=RENDERED"
+          else
+            echo "F3_EXTERNAL_FILE_CONTENT=NOT_RENDERED"
+            exit 1
+          fi
+      - name: F3 - reject special files and enforce bounded reads
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p /tmp/f3/special /tmp/f3/large
+          ln -sf /dev/zero /tmp/f3/special/environment
+          cd /tmp/f3/project
+          set +e
+          special_output=$(TF_DATA_DIR=/tmp/f3/special timeout 5s "$GITHUB_WORKSPACE/target/release/starship" module terraform 2>&1)
+          special_status=$?
+          set -e
+          printf '%s\n' "$special_output"
+          if [ "$special_status" -eq 124 ] || printf '%s' "$special_output" | grep -q 'F3_SPECIAL_FILE_CANARY'; then
+            echo "F3_SPECIAL_FILE_GUARD=FAILED"
+            exit 1
+          fi
+          echo "F3_SPECIAL_FILE_GUARD=REJECTED_OR_IGNORED"
+          truncate -s 104857601 /tmp/f3/large/environment
+          set +e
+          large_output=$(TF_DATA_DIR=/tmp/f3/large timeout 10s "$GITHUB_WORKSPACE/target/release/starship" module terraform 2>&1)
+          large_status=$?
+          set -e
+          printf '%s\n' "$large_output"
+          if [ "$large_status" -eq 124 ]; then
+            echo "F3_OVERSIZED_FILE_GUARD=TIMEOUT"
+            exit 1
+          fi
+          echo "F3_OVERSIZED_FILE_GUARD=BOUNDED_OR_IGNORED"
