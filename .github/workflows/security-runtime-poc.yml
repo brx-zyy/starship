@@ -324,3 +324,36 @@ jobs:
             cat "$root/prompt-output"
             exit 1
           fi
+
+      - name: F2 - secret-shaped version metadata probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/f2-secret-shaped"
+          mkdir -p "$root/private" "$root/project"
+          cat > "$root/private/version.py" <<'PY'
+          VERSION = "1.2.3+ghp.abcdefghijklmnopqrstuvwxyz0123456789"
+          PY
+          cat > "$root/project/pyproject.toml" <<'TOML'
+          [project]
+          name = "f2-secret-shaped"
+          dynamic = ["version"]
+          [tool.hatch.version]
+          path = "../private/version.py"
+          version_format = "${raw}"
+          TOML
+          output=$(cd "$root/project" && "$GITHUB_WORKSPACE/target/release/starship" module package 2>&1 || true)
+          if printf '%s' "$output" | grep -Fq 'ghp.abcdefghijklmnopqrstuvwxyz0123456789'; then
+            echo "F2_GITHUB_TOKEN_SHAPED_VALUE=RENDERED"
+          else
+            echo "F2_GITHUB_TOKEN_SHAPED_VALUE=NOT_RENDERED"
+          fi
+          cat > "$root/private/version.py" <<'PY'
+          VERSION = "1.2.3+AKIAIOSFODNN7EXAMPLE"
+          PY
+          output=$(cd "$root/project" && "$GITHUB_WORKSPACE/target/release/starship" module package 2>&1 || true)
+          if printf '%s' "$output" | grep -Fq 'AKIAIOSFODNN7EXAMPLE'; then
+            echo "F2_AWS_KEY_SHAPED_VALUE=RENDERED"
+          else
+            echo "F2_AWS_KEY_SHAPED_VALUE=NOT_RENDERED"
+          fi
