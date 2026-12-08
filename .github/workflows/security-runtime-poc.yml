@@ -59,25 +59,54 @@ jobs:
             echo "F1_PROMPT_RESULT=failed_other"
             exit 1
           fi
-      - name: F2 - out-of-project Hatchling version path test
+      - name: F2 - canary file outside project (relative traversal)
         shell: bash
         run: |
           set -eu
-          mkdir -p /tmp/f2/project
-          printf '__version__ = "9.8.7"\n' > /tmp/f2/outside.py
+          mkdir -p /tmp/f2/project /tmp/f2/private
+          cat > /tmp/f2/private/.env <<'ENV'
+          API_KEY="CANARY_SECRET_SHOULD_NEVER_BE_PRINTED"
+          VERSION="7.8.9"
+          ENV
           cat > /tmp/f2/project/pyproject.toml <<'TOML'
           [project]
           name = "hatch-path-poc"
           dynamic = ["version"]
           [tool.hatch.version]
-          path = "../outside.py"
+          path = "../private/.env"
           TOML
           cd /tmp/f2/project
           output=$("$GITHUB_WORKSPACE/target/release/starship" module package 2>&1 || true)
           printf '%s\n' "$output"
-          if printf '%s' "$output" | grep -q '9.8.7'; then
-            echo "F2_RESULT=OUT_OF_PROJECT_FILE_READ_CONFIRMED"
+          if printf '%s' "$output" | grep -q '7.8.9'; then
+            echo "F2_RELATIVE_TRAVERSAL=CONFIRMED"
           else
-            echo "F2_RESULT=NOT_CONFIRMED"
+            echo "F2_RELATIVE_TRAVERSAL=NOT_CONFIRMED"
+            exit 1
+          fi
+          if printf '%s' "$output" | grep -q 'CANARY_SECRET_SHOULD_NEVER_BE_PRINTED'; then
+            echo "F2_SECRET_DISCLOSURE=CONFIRMED"
+            exit 1
+          else
+            echo "F2_SECRET_DISCLOSURE=NOT_OBSERVED"
+          fi
+      - name: F2 - absolute path outside project
+        shell: bash
+        run: |
+          set -eu
+          cat > /tmp/f2/project/pyproject.toml <<'TOML'
+          [project]
+          name = "hatch-absolute-path-poc"
+          dynamic = ["version"]
+          [tool.hatch.version]
+          path = "/tmp/f2/private/.env"
+          TOML
+          cd /tmp/f2/project
+          output=$("$GITHUB_WORKSPACE/target/release/starship" module package 2>&1 || true)
+          printf '%s\n' "$output"
+          if printf '%s' "$output" | grep -q '7.8.9'; then
+            echo "F2_ABSOLUTE_PATH=CONFIRMED"
+          else
+            echo "F2_ABSOLUTE_PATH=NOT_CONFIRMED"
             exit 1
           fi
