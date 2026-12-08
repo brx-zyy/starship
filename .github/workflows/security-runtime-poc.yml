@@ -157,3 +157,19 @@ jobs:
             exit 1
           fi
           echo "F3_OVERSIZED_FILE_GUARD=REJECTED_WITHOUT_HANGING"
+
+      # Test the default project-local Terraform metadata path. A symlink committed
+      # in an untrusted repository can redirect this read outside the checkout.
+      - name: F3 - default .terraform environment symlink disclosure probe
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p /tmp/f3-symlink/project/.terraform /tmp/f3-symlink/outside
+          printf 'main.tf\n' > /tmp/f3-symlink/project/main.tf
+          printf 'F3_SYMLINK_TARGET_CANARY_SECRET\n' > /tmp/f3-symlink/outside/credentials
+          ln -s /tmp/f3-symlink/outside/credentials /tmp/f3-symlink/project/.terraform/environment
+          cd /tmp/f3-symlink/project
+          output=$(env -u TF_DATA_DIR -u TF_WORKSPACE "$GITHUB_WORKSPACE/target/release/starship" module terraform 2>&1)
+          printf '%s\n' "$output"
+          printf '%s' "$output" | grep -q 'F3_SYMLINK_TARGET_CANARY_SECRET'
+          echo "F3_DEFAULT_PATH_SYMLINK=EXTERNAL_FILE_CONTENT_RENDERED"
