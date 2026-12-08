@@ -111,23 +111,21 @@ jobs:
             exit 1
           fi
 
-      - name: F3 - TF_DATA_DIR external workspace file
+      # This is a behavior/negative-control test, NOT a vulnerability PoC:
+      # TF_DATA_DIR is explicitly supplied by this test, so reading its file is expected.
+      - name: F3 - documented TF_DATA_DIR override behavior (not a vulnerability)
         shell: bash
         run: |
           set -eu
           mkdir -p /tmp/f3/project /tmp/f3/external
           printf 'main.tf\n' > /tmp/f3/project/main.tf
-          printf 'F3_EXTERNAL_WORKSPACE_CANARY\n' > /tmp/f3/external/environment
+          printf 'F3_EXPECTED_TF_DATA_DIR_OVERRIDE\n' > /tmp/f3/external/environment
           cd /tmp/f3/project
-          output=$(TF_DATA_DIR=/tmp/f3/external "$GITHUB_WORKSPACE/target/release/starship" module terraform 2>&1 || true)
+          output=$(TF_DATA_DIR=/tmp/f3/external "$GITHUB_WORKSPACE/target/release/starship" module terraform 2>&1)
           printf '%s\n' "$output"
-          if printf '%s' "$output" | grep -q 'F3_EXTERNAL_WORKSPACE_CANARY'; then
-            echo "F3_EXTERNAL_FILE_CONTENT=RENDERED"
-          else
-            echo "F3_EXTERNAL_FILE_CONTENT=NOT_RENDERED"
-            exit 1
-          fi
-      - name: F3 - reject special files and enforce bounded reads
+          printf '%s' "$output" | grep -q 'F3_EXPECTED_TF_DATA_DIR_OVERRIDE'
+          echo "F3_RESULT=EXPECTED_USER_CONFIGURED_OVERRIDE"
+      - name: F3 - verify special-file and oversized-file guards
         shell: bash
         run: |
           set -eu
@@ -150,8 +148,12 @@ jobs:
           large_status=$?
           set -e
           printf '%s\n' "$large_output"
-          if [ "$large_status" -eq 124 ]; then
-            echo "F3_OVERSIZED_FILE_GUARD=TIMEOUT"
+          if [ "$large_status" -ne 0 ]; then
+            echo "F3_OVERSIZED_FILE_GUARD=UNEXPECTED_EXIT_$large_status"
             exit 1
           fi
-          echo "F3_OVERSIZED_FILE_GUARD=BOUNDED_OR_IGNORED"
+          if printf '%s' "$large_output" | grep -q 'F3_LARGE_FILE_CANARY'; then
+            echo "F3_OVERSIZED_FILE_GUARD=FAILED_CONTENT_RENDERED"
+            exit 1
+          fi
+          echo "F3_OVERSIZED_FILE_GUARD=REJECTED_WITHOUT_HANGING"
