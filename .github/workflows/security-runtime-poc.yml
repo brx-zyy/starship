@@ -15,11 +15,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Starship
         run: cargo build --locked --release
-      - name: F1 - bounded YAML alias expansion test
+      - name: F1 - baseline normal prompt
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p /tmp/f1
+          cat > /tmp/f1/Chart.yaml <<'YAML'
+          apiVersion: v2
+          name: baseline-chart
+          version: "1.2.3"
+          YAML
+          cd /tmp/f1
+          output=$("$GITHUB_WORKSPACE/target/release/starship" prompt 2>&1)
+          printf '%s\n' "$output"
+          printf '%s' "$output" | grep -q '1.2.3'
+          echo "F1_BASELINE=normal_prompt_rendered_package_version"
+      - name: F1 - bounded YAML alias expansion through normal prompt
         shell: bash
         run: |
           set -u
-          mkdir -p /tmp/f1
           python3 - <<'PY'
           from pathlib import Path
           lines = ["apiVersion: v2", "name: alias-expansion-poc", "version: \"1.2.3\""]
@@ -31,17 +45,19 @@ jobs:
           PY
           cd /tmp/f1
           set +e
-          (ulimit -v 524288; /usr/bin/time -v timeout 20s "$GITHUB_WORKSPACE/target/release/starship" module package) 2>&1 | tee /tmp/f1.log
+          (ulimit -v 524288; /usr/bin/time -v timeout 20s "$GITHUB_WORKSPACE/target/release/starship" prompt) 2>&1 | tee /tmp/f1.log
           status=${PIPESTATUS[0]}
           set -e
-          echo "F1_EXIT_STATUS=$status"
+          echo "F1_PROMPT_EXIT_STATUS=$status"
           echo "F1_MAX_RSS=$(grep 'Maximum resident set size' /tmp/f1.log | tail -1 || true)"
           if [ "$status" -eq 0 ]; then
-            echo "F1_RESULT=completed_within_resource_cap"
+            echo "F1_PROMPT_RESULT=completed_within_resource_cap"
+            exit 1
           elif [ "$status" -eq 124 ] || [ "$status" -eq 137 ] || [ "$status" -eq 134 ]; then
-            echo "F1_RESULT=resource_limit_or_timeout_observed"
+            echo "F1_PROMPT_RESULT=normal_prompt_denial_of_service_reproduced"
           else
-            echo "F1_RESULT=failed_other"
+            echo "F1_PROMPT_RESULT=failed_other"
+            exit 1
           fi
       - name: F2 - out-of-project Hatchling version path test
         shell: bash
