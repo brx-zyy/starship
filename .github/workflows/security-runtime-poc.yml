@@ -173,3 +173,43 @@ jobs:
           printf '%s\n' "$output"
           printf '%s' "$output" | grep -q 'F3_SYMLINK_TARGET_CANARY_SECRET'
           echo "F3_DEFAULT_PATH_SYMLINK=EXTERNAL_FILE_CONTENT_RENDERED"
+
+      # F2 follow-up: determine whether version-like suffixes from an external
+      # version file survive parsing and are rendered by the package module.
+      - name: F2 - external prerelease and build metadata suffix probes
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p /tmp/f2/private
+          cat > /tmp/f2/private/version.py <<'PY'
+          VERSION = "1.2.3-SECRET_CANARY"
+          PY
+          cat > /tmp/f2/project/pyproject.toml <<'TOML'
+          [project]
+          name = "hatch-suffix-poc"
+          dynamic = ["version"]
+          [tool.hatch.version]
+          path = "../private/version.py"
+          TOML
+          cat > /tmp/f2/starship.toml <<'TOML'
+          [package]
+          version_format = "${raw}"
+          TOML
+          cd /tmp/f2/project
+          output=$(STARSHIP_CONFIG=/tmp/f2/starship.toml "$GITHUB_WORKSPACE/target/release/starship" module package 2>&1 || true)
+          printf '%s\\n' "$output"
+          if printf '%s' "$output" | grep -Fq '1.2.3-SECRET_CANARY'; then
+            echo "F2_PRERELEASE_SUFFIX=RENDERED"
+          else
+            echo "F2_PRERELEASE_SUFFIX=NOT_RENDERED"
+          fi
+          cat > /tmp/f2/private/version.py <<'PY'
+          VERSION = "1.2.3+SECRET_CANARY"
+          PY
+          output=$(STARSHIP_CONFIG=/tmp/f2/starship.toml "$GITHUB_WORKSPACE/target/release/starship" module package 2>&1 || true)
+          printf '%s\\n' "$output"
+          if printf '%s' "$output" | grep -Fq '1.2.3+SECRET_CANARY'; then
+            echo "F2_BUILD_METADATA_SUFFIX=RENDERED"
+          else
+            echo "F2_BUILD_METADATA_SUFFIX=NOT_RENDERED"
+          fi
