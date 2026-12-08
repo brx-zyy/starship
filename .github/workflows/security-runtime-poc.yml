@@ -274,7 +274,7 @@ jobs:
           cat > "$root/starship.toml" <<'TOML'
           format = "$terraform"
           [terraform]
-          format = "[$workspace]"
+          format = '[$workspace]($style)'
           detect_files = ["main.tf"]
           commands = []
           TOML
