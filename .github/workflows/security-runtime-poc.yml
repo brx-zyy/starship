@@ -287,3 +287,40 @@ jobs:
             cat "$root/prompt-output"
             exit 1
           fi
+
+      - name: F2 - valid version metadata parser probe
+        shell: bash
+        run: |
+          set -eu
+          cat > /tmp/f2/private/version.py <<'PY'
+          VERSION = "1.2.3-INFO.CANARY"
+          PY
+          cat > /tmp/f2/project/pyproject.toml <<'TOML'
+          [project]
+          name = "hatch-valid-metadata-poc"
+          dynamic = ["version"]
+          [tool.hatch.version]
+          path = "../private/version.py"
+          TOML
+          cat > /tmp/f2/starship.toml <<'TOML'
+          [package]
+          version_format = "${raw}"
+          TOML
+          cd /tmp/f2/project
+          output=$(STARSHIP_CONFIG=/tmp/f2/starship.toml "$GITHUB_WORKSPACE/target/release/starship" module package 2>&1 || true)
+          printf '%s\\n' "$output"
+          if printf '%s' "$output" | grep -Fq '1.2.3-INFO.CANARY'; then
+            echo "F2_VALID_PRERELEASE=RENDERED"
+          else
+            echo "F2_VALID_PRERELEASE=NOT_RENDERED"
+          fi
+          cat > /tmp/f2/private/version.py <<'PY'
+          VERSION = "1.2.3+INFO.CANARY"
+          PY
+          output=$(STARSHIP_CONFIG=/tmp/f2/starship.toml "$GITHUB_WORKSPACE/target/release/starship" module package 2>&1 || true)
+          printf '%s\\n' "$output"
+          if printf '%s' "$output" | grep -Fq '1.2.3+INFO.CANARY'; then
+            echo "F2_VALID_BUILD_METADATA=RENDERED"
+          else
+            echo "F2_VALID_BUILD_METADATA=NOT_RENDERED"
+          fi
