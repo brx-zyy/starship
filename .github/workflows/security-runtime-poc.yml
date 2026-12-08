@@ -1,0 +1,67 @@
+name: Security runtime PoC (bounded)
+on:
+  push:
+    branches:
+      - security-runtime-poc-2026-12-08
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime-poc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Starship
+        run: cargo build --locked --release
+      - name: F1 - bounded YAML alias expansion test
+        shell: bash
+        run: |
+          set -u
+          mkdir -p /tmp/f1
+          python3 - <<'PY'
+          from pathlib import Path
+          lines = ["apiVersion: v2", "name: alias-expansion-poc", "version: \"1.2.3\""]
+          lines.append('x0: &a0 ["x", "x"]')
+          for i in range(1, 23):
+              lines.append(f"x{i}: &a{i} [*a{i-1}, *a{i-1}]")
+          Path("/tmp/f1/Chart.yaml").write_text("\n".join(lines) + "\n")
+          print("payload_bytes=", Path("/tmp/f1/Chart.yaml").stat().st_size)
+          PY
+          cd /tmp/f1
+          set +e
+          (ulimit -v 524288; /usr/bin/time -v timeout 20s "$GITHUB_WORKSPACE/target/release/starship" module package) 2>&1 | tee /tmp/f1.log
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "F1_EXIT_STATUS=$status"
+          echo "F1_MAX_RSS=$(grep 'Maximum resident set size' /tmp/f1.log | tail -1 || true)"
+          if [ "$status" -eq 0 ]; then
+            echo "F1_RESULT=completed_within_resource_cap"
+          elif [ "$status" -eq 124 ] || [ "$status" -eq 137 ] || [ "$status" -eq 134 ]; then
+            echo "F1_RESULT=resource_limit_or_timeout_observed"
+          else
+            echo "F1_RESULT=failed_other"
+          fi
+      - name: F2 - out-of-project Hatchling version path test
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p /tmp/f2/project
+          printf '__version__ = "9.8.7"\n' > /tmp/f2/outside.py
+          cat > /tmp/f2/project/pyproject.toml <<'TOML'
+          [project]
+          name = "hatch-path-poc"
+          dynamic = ["version"]
+          [tool.hatch.version]
+          path = "../outside.py"
+          TOML
+          cd /tmp/f2/project
+          output=$("$GITHUB_WORKSPACE/target/release/starship" module package 2>&1 || true)
+          printf '%s\n' "$output"
+          if printf '%s' "$output" | grep -q '9.8.7'; then
+            echo "F2_RESULT=OUT_OF_PROJECT_FILE_READ_CONFIRMED"
+          else
+            echo "F2_RESULT=NOT_CONFIRMED"
+            exit 1
+          fi
